@@ -39,6 +39,119 @@
   A.requireAdmin = function () { if (!A.isAdmin) { A.denyAdmin(); return false; } return true; };
 
   /* ---------- Démarrage : session, rôle, paramètres ---------- */
+  /* ---------- Verrouillage de l'espace admin (mot de passe dédié) ---------- */
+  const LOCK_KEY = "bsl_adm_unlock";   // sessionStorage : date d'expiration du déverrouillage
+  const NAV_KEY = "bsl_adm_nav";       // navigation interne entre pages admin (ne verrouille pas)
+  const IDLE_MS = 15 * 60 * 1000;      // verrouillage automatique après 15 min d'inactivité
+  const isUnlocked = () => Number(sessionStorage.getItem(LOCK_KEY)) > Date.now();
+  const touch = () => sessionStorage.setItem(LOCK_KEY, String(Date.now() + IDLE_MS));
+  const lockNow = () => sessionStorage.removeItem(LOCK_KEY);
+  A.lock = () => { lockNow(); showLock(); };
+
+  function showLock() {
+    if (A._lockP) return A._lockP;
+    A._lockP = new Promise(async done => {
+      const adm = $("#adm");
+      if (adm) adm.style.visibility = "hidden";          // masque tout le contenu pendant le verrouillage
+      const ov = document.createElement("div");
+      ov.id = "lockov";
+      ov.style.cssText = "position:fixed;inset:0;z-index:9999;overflow:auto;background:var(--bg,Canvas);color:var(--text,CanvasText)";
+      document.body.appendChild(ov);
+      const unlock = () => { touch(); ov.remove(); if (adm) adm.style.visibility = ""; A._lockP = null; done(true); };
+
+      const draw = (mode, note) => {
+        const titles = { create: "Créer votre mot de passe de verrouillage", unlock: "Espace verrouillé", reset: "Réinitialiser le verrouillage" };
+        const intro = {
+          create: "Première ouverture : définissez un mot de passe (8 caractères minimum), différent de celui de votre compte. Il sera demandé à chaque ouverture de l'administration.",
+          unlock: "Saisissez votre mot de passe de verrouillage pour accéder à l'administration.",
+          reset: "Confirmez le mot de passe de votre compte, puis choisissez un nouveau mot de passe de verrouillage.",
+        };
+        ov.innerHTML = `<div class="loginwrap"><div class="card loginbox">
+          <h1>${titles[mode]}</h1>
+          <p class="muted">${intro[mode]}</p>
+          <p class="msg err" id="kerr" ${note ? "" : "hidden"}>${esc(note || "")}</p>
+          <form id="kform">
+            ${mode === "reset" ? '<label>Mot de passe du compte<input name="acc" type="password" required autocomplete="current-password"></label>' : ""}
+            <label>${mode === "unlock" ? "Mot de passe de verrouillage" : "Nouveau mot de passe de verrouillage"}
+              <input name="p1" type="password" required autofocus ${mode === "unlock" ? 'autocomplete="off"' : 'minlength="8" autocomplete="new-password"'}></label>
+            ${mode !== "unlock" ? '<label>Confirmer<input name="p2" type="password" required minlength="8" autocomplete="new-password"></label>' : ""}
+            <button class="btn" type="submit" style="width:100%">${mode === "unlock" ? "Déverrouiller" : "Enregistrer"}</button>
+          </form>
+          <p style="margin:14px 0 0;font-size:14px">
+            ${mode === "unlock" ? '<a href="#" id="kforgot" style="text-decoration:underline">Mot de passe de verrouillage oublié ?</a> · ' : ""}
+            ${mode === "reset" ? '<a href="#" id="kback" style="text-decoration:underline">Annuler</a> · ' : ""}
+            <a href="index.html" style="text-decoration:underline">Retour au site</a></p>
+        </div></div>`;
+
+        const f = $("#kform");
+        const err = t => { const e = $("#kerr"); e.textContent = t; e.hidden = !t; };
+        const forgot = $("#kforgot"), back = $("#kback");
+        if (forgot) forgot.onclick = e => { e.preventDefault(); draw("reset"); };
+        if (back) back.onclick = e => { e.preventDefault(); draw("unlock"); };
+
+        f.onsubmit = async e => {
+          e.preventDefault(); err("");
+          const b = f.querySelector("button"); b.disabled = true;
+          try {
+            if (mode === "unlock") {
+              const r = await sb.rpc("admin_lock_verify", { pass: f.p1.value });
+              if (r.error) throw r.error;
+              if (r.data === "ok") return unlock();
+              err(r.data === "locked" ? "Trop de tentatives. Réessayez dans 5 minutes." : "Mot de passe incorrect.");
+              f.p1.value = ""; f.p1.focus();
+            } else {
+              if (f.p1.value !== f.p2.value) return err("Les deux mots de passe ne correspondent pas.");
+              if (mode === "reset") {
+                const { error } = await sb.auth.signInWithPassword({ email: A.user.email, password: f.acc.value });
+                if (error) return err("Mot de passe du compte incorrect.");
+              }
+              const r = await sb.rpc(mode === "reset" ? "admin_lock_reset" : "admin_lock_set", { new_pass: f.p1.value });
+              if (r.error) throw r.error;
+              if (r.data === "ok") return unlock();
+              err(r.data === "weak" ? "8 caractères minimum." : r.data === "bad_old" ? "Un mot de passe existe déjà : rechargez la page." : "Opération refusée.");
+            }
+          } catch (ex) { err(ex.message || "Erreur inattendue."); }
+          finally { b.disabled = false; }
+        };
+      };
+
+      const st = await sb.rpc("admin_lock_status");
+      if (st.error) {
+        ov.innerHTML = `<div class="loginwrap"><div class="card loginbox"><h1>Verrouillage indisponible</h1>
+          <p class="muted">Les fonctions SQL du verrouillage ne sont pas installées sur Supabase (${esc(st.error.message)}).</p>
+          <a class="btn" href="index.html">Retour au site</a></div></div>`;
+        return;
+      }
+      draw(st.data ? "unlock" : "create");
+    });
+    return A._lockP;
+  }
+
+  // Verrouillage automatique : sortie de l'admin, rechargement, retour arrière, inactivité
+  function armAutoLock() {
+    sessionStorage.removeItem(NAV_KEY);
+    document.addEventListener("click", e => {
+      const a = e.target.closest && e.target.closest("a[href]");
+      if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || a.target === "_blank") return;
+      try {
+        const u = new URL(a.href, location.href);
+        if (u.origin === location.origin && /\/admin[^/]*\.html$/.test(u.pathname)) {   // lien vers une autre page admin
+          sessionStorage.setItem(NAV_KEY, "1");
+          setTimeout(() => sessionStorage.removeItem(NAV_KEY), 3000);
+        }
+      } catch (_) {}
+    }, true);
+    window.addEventListener("pagehide", () => { if (!sessionStorage.getItem(NAV_KEY)) lockNow(); });
+    window.addEventListener("pageshow", e => { if (e.persisted && !isUnlocked()) location.reload(); });
+
+    let last = 0;
+    const bump = () => { const n = Date.now(); if (n - last > 5000 && isUnlocked()) { last = n; touch(); } };
+    ["pointerdown", "keydown", "mousemove", "touchstart", "scroll"].forEach(ev => addEventListener(ev, bump, { passive: true }));
+    const check = () => { if (!isUnlocked() && !A._lockP) showLock(); };
+    setInterval(check, 10000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+  }
+
   A.ready = (async () => {
     const [sess, set] = await Promise.all([
       sb.auth.getSession(),
@@ -55,6 +168,8 @@
 
     if (!A.user) { renderLogin(); return false; }
     if (!A.isStaff) { renderDenied(); return false; }
+    armAutoLock();
+    if (isUnlocked()) touch(); else await showLock();   // rien ne s'affiche tant que le mot de passe n'est pas validé
     await renderShell();
     return true;
   })();
@@ -130,6 +245,7 @@
         </div>
         <a href="profil.html">Mon profil</a>
         <a href="index.html">Voir le site</a>
+        <button class="mi" type="button" id="alockbtn">Verrouiller maintenant</button>
         <button class="mi out" type="button" id="alogout">Déconnexion</button>
       </div>
       <div class="admwrap"><nav class="admnav">${links}</nav><main class="admmain" id="acontent"></main></div>`;
@@ -143,7 +259,8 @@
     mb.onclick = e => { e.stopPropagation(); setMenu(mp.hidden); };
     document.addEventListener("click", e => { if (!mp.hidden && !mp.contains(e.target)) setMenu(false); });
     document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(false); });
-    $("#alogout").onclick = async () => { await sb.auth.signOut(); location.href = "admin.html"; };
+    $("#alogout").onclick = async () => { lockNow(); await sb.auth.signOut(); location.href = "admin.html"; };
+    $("#alockbtn").onclick = () => { setMenu(false); A.lock(); };
 
     // Pastille « messages non lus »
     sb.from("messages").select("id", { count: "exact", head: true }).eq("is_read", false)

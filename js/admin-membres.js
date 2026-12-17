@@ -59,7 +59,7 @@
     const msg = role === "member"
       ? `Retirer les droits de ${fullName(m) || m.email} ? Il redeviendra simple membre.`
       : `Nommer ${fullName(m) || m.email} « ${label} » ?` + (role === "admin" ? "\n\nUn admin a accès à TOUT, y compris la gestion des membres." : "");
-    if (!confirm(msg)) { sel.value = m.role; return; }
+    if (!(await ADM.confirm(msg, "Confirmer"))) { sel.value = m.role; return; }
     sel.disabled = true;
     const { error } = await sb.from("profiles").update({ role }).eq("id", m.id);
     if (error) {

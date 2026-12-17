@@ -31,6 +31,15 @@
     t.textContent = msg; t.className = "toast show " + (type || "");
     clearTimeout(A._t); A._t = setTimeout(() => (t.className = "toast"), 3200);
   };
+  A.confirm = (msg, okLabel = "Supprimer") => new Promise(res => {
+  const ov = document.createElement("div");
+  ov.style.cssText = "position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)";
+  ov.innerHTML = `<div class="card" style="max-width:420px;width:100%"><p style="margin-top:0">${esc(msg)}</p>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn ghost" data-r="0">Annuler</button><button class="btn" data-r="1">${esc(okLabel)}</button></div></div>`;
+  ov.onclick = e => { const r = e.target.dataset && e.target.dataset.r; if (r !== undefined || e.target === ov) { ov.remove(); res(r === "1"); } };
+  document.body.appendChild(ov);
+});
   A.denyAdmin = function () {
     $("#acontent").innerHTML = `<div class="card" style="max-width:480px"><h2 style="margin-top:0">Réservé à l'administrateur</h2>
       <p class="muted">Cette section est accessible uniquement au propriétaire de la boutique.</p>

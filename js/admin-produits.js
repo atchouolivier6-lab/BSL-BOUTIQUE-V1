@@ -89,7 +89,7 @@
       return ADM.toast(p.is_published ? "Produit publié" : "Produit masqué");
     }
     if (a === "del") {
-      if (!confirm(`Supprimer définitivement "${p.name}" ?\nSes photos, j'aime et favoris seront aussi supprimés.`)) return;
+      if (!(await ADM.confirm(`Supprimer définitivement "${p.name}" ?\nSes photos, j'aime et favoris seront aussi supprimés.`))) return;
       const imgs = await sb.from("product_images").select("url").eq("product_id", id);
       const paths = (imgs.data || []).map(i => pathOf(i.url)).filter(Boolean);
       if (paths.length) await sb.storage.from(BUCKET).remove(paths);

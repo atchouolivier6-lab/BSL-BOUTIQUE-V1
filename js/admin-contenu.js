@@ -98,7 +98,7 @@
       const { error } = await sb.from("announcements").update({ is_published: !x.is_published }).eq("id", x.id);
       if (error) return fail(error);
     } else if (a === "del") {
-      if (!confirm("Supprimer cette annonce ?")) return;
+      if (!(await ADM.confirm("Supprimer cette annonce ?"))) return;
       const { error } = await sb.from("announcements").delete().eq("id", x.id);
       if (error) return fail(error);
       ADM.toast("Annonce supprimée.");
@@ -149,7 +149,7 @@
       const { error } = await sb.from("faqs").update({ is_published: !f.is_published }).eq("id", f.id);
       if (error) return fail(error);
     } else if (a === "del") {
-      if (!confirm("Supprimer cette question ?")) return;
+      if (!(await ADM.confirm("Supprimer cette question ?"))) return;
       const { error } = await sb.from("faqs").delete().eq("id", f.id);
       if (error) return fail(error);
       ADM.toast("Question supprimée.");

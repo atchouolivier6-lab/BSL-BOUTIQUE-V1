@@ -182,14 +182,19 @@
     toggle,
     async share() {
       const slug = String(p.name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "produit";
+      // Lien mis dans le message : le lien WhatsApp de la boutique (court, au nom de la marque, et il permet de commander).
+      // Sans numéro WhatsApp dans les paramètres, on retombe sur le lien de la fiche.
+      const num = String((BSL.shop && BSL.shop.whatsapp_number) || "").replace(/\D/g, "");
       const ok = await BSL.shareWith({
         title: p.name + " — BSL Zénith",
-        text: `${p.name} — ${fmt(p.final_price)}${p.on_promo ? " (en promotion)" : ""}\nÀ découvrir chez BSL Zénith.`,
-        url: BSL.link("produit.html?id=" + encodeURIComponent(id)),
+        text: `${p.name} — ${fmt(p.final_price)}${p.on_promo ? " (en promotion)" : ""}\n` +
+              (num ? "Commandez sur WhatsApp :" : "À découvrir chez BSL Zénith :"),
+        url: num ? "https://wa.me/" + num : BSL.link("produit.html?id=" + encodeURIComponent(id)),
         image: IMGS[cur] || IMGS[0],            // la photo affichée est celle qui est partagée
         fileName: "BSL-" + slug,
         heading: "Partager ce produit",
-        note: "Envoyez ce lien : la personne ouvrira la fiche du produit (un compte gratuit est demandé pour voir les détails).",
+        note: num ? "Envoyez ce lien : la personne pourra écrire directement à la boutique pour commander."
+                  : "Envoyez ce lien : la personne ouvrira la fiche du produit (un compte gratuit est demandé pour voir les détails).",
       });
       if (ok) { logEvent("share"); S.share.n++; paint(); }   // compté seulement si le partage a abouti
     },

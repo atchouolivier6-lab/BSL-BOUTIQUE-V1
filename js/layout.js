@@ -4,7 +4,7 @@
 (function () {
   const $ = s => document.querySelector(s);
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const VERSION = "7 - 14 oct. 2026";
+  const VERSION = "8 - 17 déc. 2026";
   const B = (window.BSL = {
     esc,
     fmt: n => Number(n).toLocaleString("fr-FR") + " FCFA",
@@ -459,16 +459,42 @@ document.write('<script src="js/notify.js"><\/script>');
   const siteUrl = () => B.link("");
   const SHARE_TEXT = "Installez l'application BSL Zénith (énergie solaire, électronique, télécoms). Ouvrez ce lien dans Chrome, puis appuyez sur « Installer l'application ».";
 
-  B.share = async function () {
-    const url = siteUrl();
-    if (navigator.share) {                          // feuille de partage du téléphone
-      try { await navigator.share({ title: "BSL Zénith", text: SHARE_TEXT, url }); return; }
-      catch (e) { if (e && e.name === "AbortError") return; }
+  /* Partage « image + texte » : la feuille de partage d'Android affiche alors l'image (le logo ou la photo du produit)
+     au lieu d'afficher en gros l'adresse « nom-du-compte.github.io ». Le lien reste écrit dans le message. */
+  const imgFile = async (src, base) => {
+    const r = await fetch(src, { cache: "force-cache" });
+    if (!r.ok) throw new Error("image");
+    const blob = await r.blob();
+    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg").replace(/[^a-z0-9]/g, "") || "png";
+    return new File([blob], base + "." + ext, { type: blob.type || "image/png" });
+  };
+  let iconP = null;      // logo préchargé : le partage reste instantané (le navigateur exige un geste récent)
+  const getIcon = () => iconP || (iconP = imgFile("icons/icon-192.png", "BSL-Zenith").catch(() => imgFile("icons/apple-touch-icon.png", "BSL-Zenith")).catch(() => null));
+  addEventListener("load", () => setTimeout(getIcon, 1500));
+
+  // BSL.shareWith({ title, text, url, image?, fileName?, heading?, note? })
+  B.shareWith = async function (o) {
+    const text = o.text || SHARE_TEXT;
+    if (navigator.share) {
+      try {   // 1) image + texte (le lien est dans le texte)
+        const file = o.image ? await imgFile(o.image, o.fileName || "BSL-Zenith").catch(() => null) : null;
+        const f = file || await getIcon();
+        if (f) {
+          const data = { files: [f], title: o.title, text: text + "\n" + o.url };
+          if (navigator.canShare && navigator.canShare(data)) { await navigator.share(data); return true; }
+        }
+      } catch (e) { if (e && e.name === "AbortError") return false; }
+      try {   // 2) à défaut : partage classique avec le lien
+        await navigator.share({ title: o.title, text, url: o.url }); return true;
+      } catch (e) { if (e && e.name === "AbortError") return false; }
     }
-    shareFallback(url);                             // sinon : copier le lien ou WhatsApp
+    shareFallback(o.url, text, o.heading, o.note); return true;   // 3) sinon : copier le lien ou WhatsApp
   };
 
-  function shareFallback(url) {
+  B.share = () => B.shareWith({ title: "BSL Zénith", text: SHARE_TEXT, url: siteUrl() });
+
+  function shareFallback(url, text, heading, note) {
+    text = text || SHARE_TEXT;
     let m = $("#shareModal");
     if (!m) {
       m = document.createElement("div"); m.id = "shareModal"; m.className = "modal"; m.hidden = true;
@@ -476,11 +502,11 @@ document.write('<script src="js/notify.js"><\/script>');
       document.addEventListener("keydown", e => { if (e.key === "Escape") m.hidden = true; });
       document.body.appendChild(m);
     }
-    const wa = "https://wa.me/?text=" + encodeURIComponent(SHARE_TEXT + " " + url);
+    const wa = "https://wa.me/?text=" + encodeURIComponent(text + " " + url);
     m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">
       <button class="x" type="button" aria-label="Fermer" onclick="document.getElementById('shareModal').hidden=true">&times;</button>
-      <h2>Partager l'application</h2>
-      <p>Envoyez ce lien : la personne pourra ouvrir le site puis l'installer sur son téléphone.</p>
+      <h2>${esc(heading || "Partager l'application")}</h2>
+      <p>${esc(note || "Envoyez ce lien : la personne pourra ouvrir le site puis l'installer sur son téléphone.")}</p>
       <label>Lien du site<input id="shareLink" value="${esc(url)}" readonly onfocus="this.select()"></label>
       <button class="btn" type="button" id="shareCopy">Copier le lien</button>
       <a class="btn wa" style="margin-top:8px;text-align:center;text-decoration:none" href="${wa}" target="_blank" rel="noopener">Envoyer sur WhatsApp</a></div>`;

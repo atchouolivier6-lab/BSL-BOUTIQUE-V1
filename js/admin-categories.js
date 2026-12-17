@@ -60,7 +60,7 @@
   async function act(a, i) {
     const c = CATS[i];
     if (a === "ren") {
-      const name = (prompt("Nouveau nom de la catégorie :", c.name) || "").trim();
+      const name = (await ADM.prompt("Nouveau nom de la catégorie :", c.name) || "").trim();
       if (!name || name === c.name) return;
       const { error } = await sb.from("categories").update({ name }).eq("id", c.id);
       if (error) return ADM.toast(error.message, "err");
@@ -79,7 +79,7 @@
     if (a === "del") {
       const n = COUNT[c.id] || 0;
       const msg = n ? `Supprimer "${c.name}" ?\n${n} produit(s) seront conservés mais sans catégorie.` : `Supprimer la catégorie "${c.name}" ?`;
-      if (!confirm(msg)) return;
+      if (!(await ADM.confirm(msg))) return;
       const { error } = await sb.from("categories").delete().eq("id", c.id);
       if (error) return ADM.toast(error.message, "err");
       ADM.toast("Catégorie supprimée"); load();

@@ -31,15 +31,47 @@
     t.textContent = msg; t.className = "toast show " + (type || "");
     clearTimeout(A._t); A._t = setTimeout(() => (t.className = "toast"), 3200);
   };
-  A.confirm = (msg, okLabel = "Supprimer") => new Promise(res => {
-  const ov = document.createElement("div");
-  ov.style.cssText = "position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)";
-  ov.innerHTML = `<div class="card" style="max-width:420px;width:100%"><p style="margin-top:0">${esc(msg)}</p>
-    <div style="display:flex;gap:8px;justify-content:flex-end">
-      <button class="btn ghost" data-r="0">Annuler</button><button class="btn" data-r="1">${esc(okLabel)}</button></div></div>`;
-  ov.onclick = e => { const r = e.target.dataset && e.target.dataset.r; if (r !== undefined || e.target === ov) { ov.remove(); res(r === "1"); } };
-  document.body.appendChild(ov);
-});
+  /* Fenêtres de confirmation et de saisie maison : remplacent confirm() et prompt(),
+     dont le navigateur affiche toujours « nom-du-site indique » en en-tête. */
+  function dialog(html, setup) {
+    return new Promise(resolve => {
+      const ov = document.createElement("div");
+      ov.style.cssText = "position:fixed;inset:0;z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.55)";
+      ov.innerHTML = `<div class="card" role="dialog" aria-modal="true" style="max-width:420px;width:100%;margin:0">${html}</div>`;
+      const onKey = e => { if (e.key === "Escape") { e.stopPropagation(); close(null); } };
+      const close = v => { document.removeEventListener("keydown", onKey, true); ov.remove(); resolve(v); };
+      document.addEventListener("keydown", onKey, true);
+      ov.addEventListener("click", e => { if (e.target === ov) close(null); });
+      document.body.appendChild(ov);
+      setup(ov, close);
+    });
+  }
+  // await ADM.confirm("Message", "Libellé du bouton")  ->  true / false
+  A.confirm = (msg, okLabel = "Supprimer") => dialog(
+    `<p style="margin:0 0 16px;white-space:pre-line">${esc(msg)}</p>
+     <div style="display:flex;gap:8px;justify-content:flex-end">
+       <button class="btn ghost" type="button" data-x>Annuler</button>
+       <button class="btn ${okLabel === "Supprimer" ? "danger" : ""}" type="button" data-ok>${esc(okLabel)}</button></div>`,
+    (ov, close) => {
+      ov.querySelector("[data-x]").onclick = () => close(false);
+      const ok = ov.querySelector("[data-ok]"); ok.onclick = () => close(true); ok.focus();
+    }
+  ).then(v => v === true);
+  // await ADM.prompt("Message", "valeur initiale")  ->  texte saisi, ou null si annulé
+  A.prompt = (msg, value = "", okLabel = "Enregistrer") => dialog(
+    `<form><p style="margin:0 0 10px;white-space:pre-line">${esc(msg)}</p>
+     <input name="v" maxlength="120" style="width:100%;margin-bottom:16px" value="${esc(value)}">
+     <div style="display:flex;gap:8px;justify-content:flex-end">
+       <button class="btn ghost" type="button" data-x>Annuler</button>
+       <button class="btn" type="submit">${esc(okLabel)}</button></div></form>`,
+    (ov, close) => {
+      const f = ov.querySelector("form");
+      ov.querySelector("[data-x]").onclick = () => close(null);
+      f.onsubmit = e => { e.preventDefault(); close(f.v.value); };
+      f.v.focus(); f.v.select();
+    }
+  );
+
   A.denyAdmin = function () {
     $("#acontent").innerHTML = `<div class="card" style="max-width:480px"><h2 style="margin-top:0">Réservé à l'administrateur</h2>
       <p class="muted">Cette section est accessible uniquement au propriétaire de la boutique.</p>
@@ -69,11 +101,11 @@
       const unlock = () => { touch(); ov.remove(); if (adm) adm.style.visibility = ""; A._lockP = null; done(true); };
 
       const draw = (mode, note) => {
-        const titles = { create: "Créer votre mot de passe de verrouillage", unlock: "Espace verrouillé", reset: "Réinitialiser le verrouillage" };
+        const titles = { create: "Créer votre code de verrouillage", unlock: "Espace verrouillé", reset: "Réinitialiser le verrouillage" };
         const intro = {
-          create: "Première ouverture : définissez un mot de passe (8 caractères minimum), différent de celui de votre compte. Il sera demandé à chaque ouverture de l'administration.",
-          unlock: "Saisissez votre mot de passe de verrouillage pour accéder à l'administration.",
-          reset: "Confirmez le mot de passe de votre compte, puis choisissez un nouveau mot de passe de verrouillage.",
+          create: "Première ouverture : choisissez un code de 4 ou 5 chiffres. Il sera demandé à chaque ouverture de l'administration.",
+          unlock: "Saisissez votre code pour accéder à l'administration.",
+          reset: "Confirmez le mot de passe de votre compte, puis choisissez un nouveau code de 4 ou 5 chiffres.",
         };
         ov.innerHTML = `<div class="loginwrap"><div class="card loginbox">
           <h1>${titles[mode]}</h1>
@@ -81,13 +113,13 @@
           <p class="msg err" id="kerr" ${note ? "" : "hidden"}>${esc(note || "")}</p>
           <form id="kform">
             ${mode === "reset" ? '<label>Mot de passe du compte<input name="acc" type="password" required autocomplete="current-password"></label>' : ""}
-            <label>${mode === "unlock" ? "Mot de passe de verrouillage" : "Nouveau mot de passe de verrouillage"}
-              <input name="p1" type="password" required autofocus ${mode === "unlock" ? 'autocomplete="off"' : 'minlength="8" autocomplete="new-password"'}></label>
-            ${mode !== "unlock" ? '<label>Confirmer<input name="p2" type="password" required minlength="8" autocomplete="new-password"></label>' : ""}
+            <label>${mode === "unlock" ? "Code de verrouillage" : "Nouveau code (4 ou 5 chiffres)"}
+              <input name="p1" type="password" required autofocus ${mode === "unlock" ? 'inputmode="numeric" autocomplete="off"' : 'inputmode="numeric" pattern="[0-9]{4,5}" minlength="4" maxlength="5" autocomplete="new-password"'}></label>
+            ${mode !== "unlock" ? '<label>Confirmer le code<input name="p2" type="password" required inputmode="numeric" pattern="[0-9]{4,5}" minlength="4" maxlength="5" autocomplete="new-password"></label>' : ""}
             <button class="btn" type="submit" style="width:100%">${mode === "unlock" ? "Déverrouiller" : "Enregistrer"}</button>
           </form>
           <p style="margin:14px 0 0;font-size:14px">
-            ${mode === "unlock" ? '<a href="#" id="kforgot" style="text-decoration:underline">Mot de passe de verrouillage oublié ?</a> · ' : ""}
+            ${mode === "unlock" ? '<a href="#" id="kforgot" style="text-decoration:underline">Code oublié ?</a> · ' : ""}
             ${mode === "reset" ? '<a href="#" id="kback" style="text-decoration:underline">Annuler</a> · ' : ""}
             <a href="index.html" style="text-decoration:underline">Retour au site</a></p>
         </div></div>`;
@@ -106,10 +138,11 @@
               const r = await sb.rpc("admin_lock_verify", { pass: f.p1.value });
               if (r.error) throw r.error;
               if (r.data === "ok") return unlock();
-              err(r.data === "locked" ? "Trop de tentatives. Réessayez dans 5 minutes." : "Mot de passe incorrect.");
+              err(r.data === "locked" ? "Trop de tentatives. Réessayez dans 5 minutes." : "Code incorrect.");
               f.p1.value = ""; f.p1.focus();
             } else {
-              if (f.p1.value !== f.p2.value) return err("Les deux mots de passe ne correspondent pas.");
+              if (!/^\d{4,5}$/.test(f.p1.value)) return err("Le code doit contenir 4 ou 5 chiffres.");
+              if (f.p1.value !== f.p2.value) return err("Les deux codes ne correspondent pas.");
               if (mode === "reset") {
                 const { error } = await sb.auth.signInWithPassword({ email: A.user.email, password: f.acc.value });
                 if (error) return err("Mot de passe du compte incorrect.");
@@ -117,7 +150,7 @@
               const r = await sb.rpc(mode === "reset" ? "admin_lock_reset" : "admin_lock_set", { new_pass: f.p1.value });
               if (r.error) throw r.error;
               if (r.data === "ok") return unlock();
-              err(r.data === "weak" ? "8 caractères minimum." : r.data === "bad_old" ? "Un mot de passe existe déjà : rechargez la page." : "Opération refusée.");
+              err(r.data === "weak" ? "Le code doit contenir 4 ou 5 chiffres." : r.data === "bad_old" ? "Un code existe déjà : rechargez la page." : "Opération refusée.");
             }
           } catch (ex) { err(ex.message || "Erreur inattendue."); }
           finally { b.disabled = false; }

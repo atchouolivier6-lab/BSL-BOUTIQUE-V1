@@ -96,7 +96,7 @@
     if (b.dataset.act === "read") return patch(m, { is_read: !m.is_read });
     if (b.dataset.act === "done") return patch(m, { is_done: !m.is_done, is_read: true });
     if (b.dataset.act === "del") {
-      if (!confirm("Supprimer définitivement ce message ?")) return;
+      if (!(await ADM.confirm("Supprimer définitivement ce message ?"))) return;
       const { error } = await sb.from("messages").delete().eq("id", m.id);
       if (error) return ADM.toast("Suppression impossible : " + error.message, "err");
       ALL = ALL.filter(x => x.id !== m.id); openId = null;

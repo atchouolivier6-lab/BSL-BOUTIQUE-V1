@@ -138,7 +138,7 @@
       : await sb.from(s.table).insert({ user_id: BSL.user.id, product_id: id });
     if (error) {                                          // échec : on annule
       s.on = was; s.n += was ? 1 : -1; paint();
-      alert("Action impossible pour le moment. Réessayez.");
+      BSL.toast("Action impossible pour le moment. Réessayez.");
     }
     s.busy = false;
   }
@@ -181,12 +181,17 @@
     },
     toggle,
     async share() {
-      const data = { title: document.title, url: location.href };
-      try {
-        if (navigator.share) await navigator.share(data);
-        else { await navigator.clipboard.writeText(location.href); alert("Lien copié !"); }
-        logEvent("share"); S.share.n++; paint();          // compté seulement si le partage a abouti
-      } catch (e) {}
+      const slug = String(p.name).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "produit";
+      const ok = await BSL.shareWith({
+        title: p.name + " — BSL Zénith",
+        text: `${p.name} — ${fmt(p.final_price)}${p.on_promo ? " (en promotion)" : ""}\nÀ découvrir chez BSL Zénith.`,
+        url: BSL.link("produit.html?id=" + encodeURIComponent(id)),
+        image: IMGS[cur] || IMGS[0],            // la photo affichée est celle qui est partagée
+        fileName: "BSL-" + slug,
+        heading: "Partager ce produit",
+        note: "Envoyez ce lien : la personne ouvrira la fiche du produit (un compte gratuit est demandé pour voir les détails).",
+      });
+      if (ok) { logEvent("share"); S.share.n++; paint(); }   // compté seulement si le partage a abouti
     },
   };
 })();
